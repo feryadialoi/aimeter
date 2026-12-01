@@ -58,7 +58,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc func statusClicked() {
         if NSApp.currentEvent?.type == .rightMouseUp {
             let menu = NSMenu()
+            menu.autoenablesItems = false
             menu.addItem(withTitle: "Refresh", action: #selector(refresh), keyEquivalent: "r").target = self
+            menu.addItem(.separator())
+            menu.addItem(.sectionHeader(title: "Show"))
+            for kind in ProviderKind.allCases {
+                let installed = kind.isInstalled
+                let item = NSMenuItem(title: installed ? kind.title : "\(kind.title) (not installed)",
+                                      action: installed ? #selector(toggleProvider(_:)) : nil, keyEquivalent: "")
+                item.target = self
+                item.representedObject = kind.rawValue
+                item.state = installed && store.isVisible(kind) ? .on : .off
+                item.isEnabled = installed
+                menu.addItem(item)
+            }
             menu.addItem(.separator())
             menu.addItem(withTitle: "Quit AI Meter", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
             statusItem.menu = menu
@@ -76,6 +89,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc func refresh() { store.refresh() }
+
+    @objc func toggleProvider(_ sender: NSMenuItem) {
+        guard let raw = sender.representedObject as? String, let kind = ProviderKind(rawValue: raw) else { return }
+        store.setVisible(kind, !store.isVisible(kind))
+    }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 }

@@ -241,6 +241,25 @@ enum OpenCodeProvider {
         defer { sqlite3_close(db) }
         sqlite3_busy_timeout(db, 2000)
 
+        // OpenCode 2.x keeps messages in session_message (type column, model at $.model.id);
+        // older versions used message (role in the JSON, model at $.modelID). Both tables can
+        // exist with overlapping dates, so read only the newest layout to avoid double counting.
+        func hasTable(_ name: String) -> Bool {
+            var stmt: OpaquePointer?
+            guard sqlite3_prepare_v2(db, "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", -1, &stmt, nil) == SQLITE_OK else { return false }
+            defer { sqlite3_finalize(stmt) }
+            sqlite3_bind_text(stmt, 1, name, -1, unsafeBitCast(-1, to: sqlite3_destructor_type.self))
+            return sqlite3_step(stmt) == SQLITE_ROW
+        }
+        let table: String, filter: String, modelPath: String
+        if hasTable("session_message") {
+            (table, filter, modelPath) = ("session_message", "type IN ('assistant','compaction')", "$.model.id")
+        } else if hasTable("message") {
+            (table, filter, modelPath) = ("message", "json_extract(data,'$.role') = 'assistant'", "$.modelID")
+        } else {
+            throw MeterError("unknown opencode.db layout, update AI Meter")
+        }
+
         let cal = Calendar.current
         let startOfDay = cal.startOfDay(for: Date())
         let weekAgo = cal.date(byAdding: .day, value: -6, to: startOfDay)!
@@ -249,10 +268,10 @@ enum OpenCodeProvider {
         func sum(since: Date) throws -> (cost: Double, tokens: Int) {
             let sql = """
             SELECT COALESCE(SUM(json_extract(data,'$.cost')),0),
-                   COALESCE(SUM(json_extract(data,'$.tokens.input') + json_extract(data,'$.tokens.output')
-                     + json_extract(data,'$.tokens.reasoning') + json_extract(data,'$.tokens.cache.read')
-                     + json_extract(data,'$.tokens.cache.write')),0)
-            FROM message WHERE time_created >= ? AND json_extract(data,'$.role') = 'assistant'
+                   COALESCE(SUM(COALESCE(json_extract(data,'$.tokens.input'),0) + COALESCE(json_extract(data,'$.tokens.output'),0)
+                     + COALESCE(json_extract(data,'$.tokens.reasoning'),0) + COALESCE(json_extract(data,'$.tokens.cache.read'),0)
+                     + COALESCE(json_extract(data,'$.tokens.cache.write'),0)),0)
+            FROM \(table) WHERE time_created >= ? AND \(filter)
             """
             var stmt: OpaquePointer?
             guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else {
@@ -266,8 +285,8 @@ enum OpenCodeProvider {
 
         func topModel(since: Date) -> String? {
             let sql = """
-            SELECT json_extract(data,'$.modelID'), COUNT(*) c FROM message
-            WHERE time_created >= ? AND json_extract(data,'$.role') = 'assistant'
+            SELECT json_extract(data,'\(modelPath)'), COUNT(*) c FROM \(table)
+            WHERE time_created >= ? AND \(filter) AND json_extract(data,'\(modelPath)') IS NOT NULL
             GROUP BY 1 ORDER BY c DESC LIMIT 1
             """
             var stmt: OpaquePointer?

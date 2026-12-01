@@ -23,7 +23,9 @@ struct MeterView: View {
                 ProviderCard(kind: kind, result: store.results[kind])
             }
             if store.kinds.isEmpty {
-                Text("No Claude, Codex, Antigravity or OpenCode found on this Mac.")
+                Text(ProviderKind.installed.isEmpty
+                     ? "No Claude, Codex, Antigravity or OpenCode found on this Mac."
+                     : "All providers are hidden. Use the sliders button to show them.")
                     .font(.system(size: 11)).foregroundStyle(.secondary)
             }
         }
@@ -33,6 +35,31 @@ struct MeterView: View {
         .frame(width: 300)
         .background(FrostedGlass().ignoresSafeArea())
         .onChange(of: pinned) { _, v in NSApp.windows.first { $0 is MeterWindow }?.level = v ? .floating : .normal }
+    }
+
+    /// Show or hide each provider. Tools that are not installed are listed but disabled.
+    private var providerMenu: some View {
+        Menu {
+            Section("Show") {
+                ForEach(ProviderKind.allCases) { kind in
+                    Toggle(kind.isInstalled ? kind.title : "\(kind.title) (not installed)", isOn: Binding(
+                        get: { store.isVisible(kind) },
+                        set: { store.setVisible(kind, $0) }
+                    ))
+                    .disabled(!kind.isInstalled)
+                }
+            }
+        } label: {
+            Image(systemName: "slider.horizontal.3")
+                .font(.system(size: 10, weight: .semibold))
+                .frame(width: 20, height: 20)
+                .background(Circle().fill(.primary.opacity(0.08)))
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .foregroundStyle(.secondary)
+        .help("Show or hide providers")
     }
 
     private var header: some View {
@@ -48,6 +75,7 @@ struct MeterView: View {
             IconButton(symbol: "arrow.clockwise", help: "Refresh") { store.refresh() }
                 .rotationEffect(.degrees(store.loading ? 360 : 0))
                 .animation(store.loading ? .linear(duration: 1).repeatForever(autoreverses: false) : .default, value: store.loading)
+            providerMenu
             IconButton(symbol: pinned ? "pin.fill" : "pin", help: "Keep on top") { pinned.toggle() }
             IconButton(symbol: "xmark", help: "Hide") { NSApp.windows.first { $0 is MeterWindow }?.orderOut(nil) }
         }

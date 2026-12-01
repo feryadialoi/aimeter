@@ -126,8 +126,32 @@ final class Store: ObservableObject {
     @Published var results: [ProviderKind: Result<ProviderStatus, Error>] = [:]
     @Published var loading = false
     @Published var updated: Date?
-    /// Providers that get a card, re-checked on every refresh.
-    @Published var kinds: [ProviderKind] = ProviderKind.installed
+    /// Providers the user switched off. Saved across launches.
+    @Published private(set) var hidden: Set<ProviderKind> = Store.loadHidden()
+    /// Providers that get a card: installed and not hidden, re-checked on every refresh.
+    @Published var kinds: [ProviderKind] = []
+
+    init() { kinds = visibleKinds() }
+
+    private static let hiddenKey = "hiddenProviders"
+
+    private static func loadHidden() -> Set<ProviderKind> {
+        let raw = UserDefaults.standard.stringArray(forKey: hiddenKey) ?? []
+        return Set(raw.compactMap(ProviderKind.init(rawValue:)))
+    }
+
+    private func visibleKinds() -> [ProviderKind] {
+        ProviderKind.installed.filter { !hidden.contains($0) }
+    }
+
+    func isVisible(_ kind: ProviderKind) -> Bool { !hidden.contains(kind) }
+
+    func setVisible(_ kind: ProviderKind, _ visible: Bool) {
+        if visible { hidden.remove(kind) } else { hidden.insert(kind) }
+        UserDefaults.standard.set(hidden.map(\.rawValue).sorted(), forKey: Self.hiddenKey)
+        kinds = visibleKinds()
+        if visible { refresh() }
+    }
 
     /// Highest usage across every shown limit, or nil before any data arrives.
     var highestUsed: Double? {
@@ -153,7 +177,7 @@ final class Store: ObservableObject {
     func refresh() {
         guard !loading else { return }
         loading = true
-        kinds = ProviderKind.installed
+        kinds = visibleKinds()
         let now = Date()
         let due = kinds.filter { (nextFetch[$0] ?? .distantPast) <= now }
         Task {
