@@ -12,6 +12,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     var window: MeterWindow!
     var statusItem: NSStatusItem!
     private var iconUpdates: AnyCancellable?
+    /// Top-right corner the window is held to, in screen coordinates.
+    private var anchor: NSPoint?
+    private var pinning = false
+    private let padding: CGFloat = 12
+
+    private func pinToAnchor() {
+        guard let anchor else { return }
+        let f = window.frame
+        let origin = NSPoint(x: anchor.x - f.width, y: anchor.y - f.height)
+        guard origin != f.origin else { return }
+        pinning = true
+        window.setFrameOrigin(origin)
+        pinning = false
+    }
 
     func applicationDidFinishLaunching(_ note: Notification) {
         let host = NSHostingController(rootView: MeterView().environmentObject(store))
@@ -34,11 +48,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         window.level = UserDefaults.standard.object(forKey: "pinned") as? Bool ?? true ? .floating : .normal
         window.isReleasedWhenClosed = false
-        if !window.setFrameUsingName("AIMeterWindow"), let screen = NSScreen.main {
-            let v = screen.visibleFrame
-            window.setFrameTopLeftPoint(NSPoint(x: v.maxX - 320, y: v.maxY - 12))
+        // Start in the top-right corner of the screen, inset by `padding`.
+        if let v = NSScreen.main?.visibleFrame {
+            anchor = NSPoint(x: v.maxX - padding, y: v.maxY - padding)
         }
-        window.setFrameAutosaveName("AIMeterWindow")
+        pinToAnchor()
+        // Content height changes as cards load; macOS keeps the bottom edge fixed, so re-pin the top.
+        NotificationCenter.default.addObserver(forName: NSWindow.didResizeNotification, object: window, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.pinToAnchor() }
+        }
+        // A drag moves the anchor, so the window stays where the user put it until quit.
+        NotificationCenter.default.addObserver(forName: NSWindow.didMoveNotification, object: window, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, !self.pinning else { return }
+                self.anchor = NSPoint(x: self.window.frame.maxX, y: self.window.frame.maxY)
+            }
+        }
         window.makeKeyAndOrderFront(nil)
 
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)

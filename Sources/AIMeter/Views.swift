@@ -72,9 +72,15 @@ struct MeterView: View {
             if let u = store.updated {
                 Text(u, style: .time).font(.system(size: 10)).foregroundStyle(.tertiary)
             }
-            IconButton(symbol: "arrow.clockwise", help: "Refresh") { store.refresh() }
-                .rotationEffect(.degrees(store.loading ? 360 : 0))
-                .animation(store.loading ? .linear(duration: 1).repeatForever(autoreverses: false) : .default, value: store.loading)
+            if store.loading {
+                // The system spinner animates only itself; a repeatForever rotation also animated
+                // layout changes, which made the button drift up and down while refreshing.
+                ProgressView()
+                    .controlSize(.mini)
+                    .frame(width: 20, height: 20)
+            } else {
+                IconButton(symbol: "arrow.clockwise", help: "Refresh") { store.refresh() }
+            }
             providerMenu
             IconButton(symbol: pinned ? "pin.fill" : "pin", help: "Keep on top") { pinned.toggle() }
             IconButton(symbol: "xmark", help: "Hide") { NSApp.windows.first { $0 is MeterWindow }?.orderOut(nil) }
