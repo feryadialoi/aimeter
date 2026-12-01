@@ -104,9 +104,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             statusItem.menu = nil
             return
         }
-        // Hide only when the window has focus. After the user clicks another app the window
-        // may still be on screen (pinned) or behind other windows; then a click brings it forward.
-        if window.isVisible && window.isKeyWindow && NSApp.isActive {
+        // Hide when the window is on screen, otherwise bring it up. Not NSApp.isActive or
+        // window.isKeyWindow: macOS does not activate this accessory app on a menu bar click
+        // (the app in front stays in front), so a focus check never passes and the click never hides.
+        // occlusionState still lets a click raise an unpinned window hidden behind other apps.
+        if window.isVisible && window.occlusionState.contains(.visible) {
             window.orderOut(nil)
         } else {
             store.refresh()

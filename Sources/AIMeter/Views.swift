@@ -15,6 +15,8 @@ struct FrostedGlass: NSViewRepresentable {
 struct MeterView: View {
     @EnvironmentObject var store: Store
     @AppStorage("pinned") var pinned = true
+    /// Plain State storage: the @State macro needs a plugin the Command Line Tools do not ship.
+    private let showingProviders = State(initialValue: false)
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -38,28 +40,24 @@ struct MeterView: View {
     }
 
     /// Show or hide each provider. Tools that are not installed are listed but disabled.
+    /// A popover rather than a Menu: a Menu closes on every click, so toggling several
+    /// providers meant reopening it each time. The popover stays open until clicked outside.
     private var providerMenu: some View {
-        Menu {
-            Section("Show") {
-                ForEach(ProviderKind.allCases) { kind in
-                    Toggle(kind.isInstalled ? kind.title : "\(kind.title) (not installed)", isOn: Binding(
-                        get: { store.isVisible(kind) },
-                        set: { store.setVisible(kind, $0) }
-                    ))
-                    .disabled(!kind.isInstalled)
+        IconButton(symbol: "slider.horizontal.3", help: "Show or hide providers") { showingProviders.wrappedValue.toggle() }
+            .popover(isPresented: showingProviders.projectedValue, arrowEdge: .bottom) {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Show").font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
+                    ForEach(ProviderKind.allCases) { kind in
+                        Toggle(kind.isInstalled ? kind.title : "\(kind.title) (not installed)", isOn: Binding(
+                            get: { store.isVisible(kind) },
+                            set: { store.setVisible(kind, $0) }
+                        ))
+                        .toggleStyle(.checkbox)
+                        .disabled(!kind.isInstalled)
+                    }
                 }
+                .padding(12)
             }
-        } label: {
-            Image(systemName: "slider.horizontal.3")
-                .font(.system(size: 10, weight: .semibold))
-                .frame(width: 20, height: 20)
-                .background(Circle().fill(.primary.opacity(0.08)))
-        }
-        .menuStyle(.borderlessButton)
-        .menuIndicator(.hidden)
-        .fixedSize()
-        .foregroundStyle(.secondary)
-        .help("Show or hide providers")
     }
 
     private var header: some View {
