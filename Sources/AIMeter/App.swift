@@ -104,12 +104,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             statusItem.menu = nil
             return
         }
-        if window.isVisible {
+        // isVisible stays true while the window sits behind other apps, so also check
+        // that some of it is on screen. Otherwise a click would hide a window the user cannot see.
+        if window.isVisible && window.occlusionState.contains(.visible) {
             window.orderOut(nil)
         } else {
             store.refresh()
-            NSApp.activate(ignoringOtherApps: true)
-            window.makeKeyAndOrderFront(nil)
+            NSApp.activate()
+            // An accessory app is not always made active, so bring the window up regardless.
+            window.orderFrontRegardless()
+            window.makeKey()
         }
     }
 
