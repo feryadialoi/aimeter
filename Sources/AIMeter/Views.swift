@@ -157,7 +157,7 @@ struct MeterRow: View {
                 ZStack(alignment: .leading) {
                     Capsule().fill(.primary.opacity(0.1))
                     Capsule()
-                        .fill(LinearGradient(colors: [tint.opacity(0.8), level(meter.used)], startPoint: .leading, endPoint: .trailing))
+                        .fill(tint)
                         .frame(width: max(4, geo.size.width * min(1, max(0, meter.used))))
                 }
             }

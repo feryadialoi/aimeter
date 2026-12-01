@@ -74,9 +74,9 @@ enum ProviderKind: String, CaseIterable, Identifiable {
 
     var tint: Color {
         switch self {
-        case .claude: Color(red: 0.85, green: 0.47, blue: 0.34)
-        case .codex: Color(red: 0.36, green: 0.62, blue: 0.98)
-        case .antigravity: Color(red: 0.55, green: 0.45, blue: 0.95)
+        case .claude: Color(red: 0.851, green: 0.467, blue: 0.341)   // Claude orange #D97757
+        case .codex: .primary                                        // OpenAI monochrome: black in light, white in dark
+        case .antigravity: Color(red: 0.259, green: 0.522, blue: 0.957) // Google blue #4285F4
         case .opencode: Color(red: 0.35, green: 0.78, blue: 0.62)
         }
     }
