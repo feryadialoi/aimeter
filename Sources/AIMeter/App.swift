@@ -1,0 +1,105 @@
+import AppKit
+import SwiftUI
+
+final class MeterWindow: NSWindow {
+    override var canBecomeKey: Bool { true }
+}
+
+@MainActor
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    let store = Store()
+    var window: MeterWindow!
+    var statusItem: NSStatusItem!
+
+    func applicationDidFinishLaunching(_ note: Notification) {
+        let host = NSHostingController(rootView: MeterView().environmentObject(store))
+        host.sizingOptions = .preferredContentSize
+
+        window = MeterWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 300, height: 400),
+            styleMask: [.titled, .closable, .fullSizeContentView],
+            backing: .buffered, defer: false
+        )
+        window.contentViewController = host
+        window.titlebarAppearsTransparent = true
+        window.titleVisibility = .hidden
+        for b in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] {
+            window.standardWindowButton(b)?.isHidden = true
+        }
+        window.isOpaque = false
+        window.backgroundColor = .clear
+        window.isMovableByWindowBackground = true
+        window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        window.level = UserDefaults.standard.object(forKey: "pinned") as? Bool ?? true ? .floating : .normal
+        window.isReleasedWhenClosed = false
+        if !window.setFrameUsingName("AIMeterWindow"), let screen = NSScreen.main {
+            let v = screen.visibleFrame
+            window.setFrameTopLeftPoint(NSPoint(x: v.maxX - 320, y: v.maxY - 12))
+        }
+        window.setFrameAutosaveName("AIMeterWindow")
+        window.makeKeyAndOrderFront(nil)
+
+        statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        statusItem.button?.image = NSImage(systemSymbolName: "gauge.with.dots.needle.50percent", accessibilityDescription: "AI Meter")
+        statusItem.button?.target = self
+        statusItem.button?.action = #selector(statusClicked)
+        statusItem.button?.sendAction(on: [.leftMouseUp, .rightMouseUp])
+
+        store.start()
+    }
+
+    @objc func statusClicked() {
+        if NSApp.currentEvent?.type == .rightMouseUp {
+            let menu = NSMenu()
+            menu.addItem(withTitle: "Refresh", action: #selector(refresh), keyEquivalent: "r").target = self
+            menu.addItem(.separator())
+            menu.addItem(withTitle: "Quit AI Meter", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+            statusItem.menu = menu
+            statusItem.button?.performClick(nil)
+            statusItem.menu = nil
+            return
+        }
+        if window.isVisible {
+            window.orderOut(nil)
+        } else {
+            store.refresh()
+            NSApp.activate(ignoringOtherApps: true)
+            window.makeKeyAndOrderFront(nil)
+        }
+    }
+
+    @objc func refresh() { store.refresh() }
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
+}
+
+@main
+enum Main {
+    static func main() {
+        if CommandLine.arguments.contains("--dump") { return dump() }
+        let app = NSApplication.shared
+        let delegate = AppDelegate()
+        app.delegate = delegate
+        app.setActivationPolicy(.accessory)
+        app.run()
+    }
+
+    /// Prints every provider's result to stdout, for checking data sources without the UI.
+    static func dump() {
+        let done = DispatchSemaphore(value: 0)
+        Task.detached {
+            for kind in ProviderKind.installed {
+                print("== \(kind.title)")
+                switch await kind.fetch() {
+                case .failure(let e): print("  error: \(e.localizedDescription)")
+                case .success(let s):
+                    for m in s.meters { print("  \(m.label): \(Int((m.used * 100).rounded()))% resets \(Fmt.until(m.resetsAt) ?? "-")") }
+                    for st in s.stats { print("  \(st.label): \(st.value)") }
+                    if let n = s.note { print("  note: \(n)") }
+                }
+            }
+            done.signal()
+        }
+        done.wait()
+    }
+}
