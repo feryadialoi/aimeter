@@ -3,13 +3,19 @@
 set -eu
 cd "$(dirname "$0")"
 
-swift build -c release
-BIN="$(swift build -c release --show-bin-path)/AIMeter"
+# UNIVERSAL=1 builds one binary for Apple silicon and Intel (needs Xcode, used by CI).
+ARCH_FLAGS=""
+[ "${UNIVERSAL:-0}" = "1" ] && ARCH_FLAGS="--arch arm64 --arch x86_64"
+# shellcheck disable=SC2086
+swift build -c release $ARCH_FLAGS
+# shellcheck disable=SC2086
+BIN="$(swift build -c release $ARCH_FLAGS --show-bin-path)/AIMeter"
 APP="build/AI Meter.app"
 
 rm -rf "$APP"
-mkdir -p "$APP/Contents/MacOS"
+mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/AIMeter"
+cp -R Resources/icons "$APP/Contents/Resources/icons"
 cat > "$APP/Contents/Info.plist" <<'EOF'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -28,7 +34,7 @@ cat > "$APP/Contents/Info.plist" <<'EOF'
 </dict>
 </plist>
 EOF
-codesign --force --sign - "$APP"
+codesign --force --sign - "$APP" 2>/dev/null
 echo "built $APP"
 
 if [ "${1:-}" = "--install" ]; then

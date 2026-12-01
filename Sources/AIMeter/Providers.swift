@@ -30,6 +30,10 @@ private func http(_ url: String, method: String = "GET", headers: [String: Strin
     let (data, resp) = try await URLSession.shared.data(for: req)
     let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
     if code == 401 { throw MeterError("login expired (HTTP 401)") }
+    if code == 429 {
+        let after = (resp as? HTTPURLResponse)?.value(forHTTPHeaderField: "Retry-After").flatMap(TimeInterval.init)
+        throw RateLimited(retryAfter: after ?? 600)
+    }
     guard (200..<300).contains(code) else {
         let detail = (try? json(data)).flatMap { ($0["error"] as? [String: Any])?["message"] as? String }
         throw MeterError("HTTP \(code)" + (detail.map { ": \($0)" } ?? ""))
@@ -144,7 +148,7 @@ enum AntigravityProvider {
             .split(separator: "\n")
             .filter { $0.contains("language_server") && $0.contains("antigravity") }
             .compactMap { Int($0.trimmingCharacters(in: .whitespaces).split(separator: " ").first ?? "") }
-        guard !servers.isEmpty else { throw MeterError("open Antigravity to read quota") }
+        guard !servers.isEmpty else { throw MeterError("Antigravity is closed, open it to read quota") }
 
         for pid in servers {
             guard let token = csrfToken(pid: pid) else { continue }

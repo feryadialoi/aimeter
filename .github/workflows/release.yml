@@ -1,0 +1,32 @@
+name: release
+
+# Every push to main publishes a release whose AIMeter.zip install.sh downloads.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: release
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build universal app
+        run: UNIVERSAL=1 ./build.sh
+      - name: Zip
+        run: cd build && ditto -c -k --keepParent "AI Meter.app" AIMeter.zip
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="v0.1.${{ github.run_number }}"
+          gh release create "$tag" build/AIMeter.zip --title "AI Meter $tag" \
+            --notes "Built from ${GITHUB_SHA::7}. Install: curl -fsSL https://raw.githubusercontent.com/${{ github.repository }}/main/install.sh | sh" \
+            --target "$GITHUB_SHA" --latest

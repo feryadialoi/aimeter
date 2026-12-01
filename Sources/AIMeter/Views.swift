@@ -37,7 +37,8 @@ struct MeterView: View {
 
     private var header: some View {
         HStack(spacing: 6) {
-            Image(systemName: "gauge.with.dots.needle.50percent")
+            Image(nsImage: MenuIcon.image(used: store.highestUsed))
+                .renderingMode(.template)
                 .foregroundStyle(.secondary)
             Text("AI Meter").font(.system(size: 13, weight: .semibold))
             Spacer()

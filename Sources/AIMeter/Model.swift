@@ -48,29 +48,26 @@ enum ProviderKind: String, CaseIterable, Identifiable {
         }
     }
 
-    /// Desktop apps whose icon represents this tool, first match wins.
-    private var iconApps: [String] {
-        switch self {
-        case .claude: ["Claude.app"]
-        case .codex: ["Codex.app", "ChatGPT.app"]
-        case .antigravity: ["Antigravity.app"]
-        case .opencode: ["OpenCode.app"]
-        }
-    }
-
-    /// The tool's real app icon, read from the installed app. Nil falls back to `symbol`.
+    /// The tool's brand icon, shipped in the app bundle so it shows even when only the CLI is installed.
+    /// Nil (for example in a `swift run` dev build) falls back to `symbol`.
     @MainActor var appIcon: NSImage? {
         if let cached = Self.iconCache[self] { return cached }
-        let dirs = ["/Applications", home.appendingPathComponent("Applications").path]
-        let path = iconApps.lazy
-            .flatMap { app in dirs.map { "\($0)/\(app)" } }
-            .first { FileManager.default.fileExists(atPath: $0) }
-        let icon = path.map { NSWorkspace.shared.icon(forFile: $0) }
+        let icon = Bundle.main.url(forResource: rawValue, withExtension: "png", subdirectory: "icons")
+            .flatMap(NSImage.init(contentsOf:))
         Self.iconCache[self] = icon
         return icon
     }
 
     @MainActor private static var iconCache: [ProviderKind: NSImage?] = [:]
+
+    /// Shortest time between two fetches. The Claude usage endpoint rate limits hard.
+    var minInterval: TimeInterval {
+        switch self {
+        case .claude: 300
+        case .antigravity: 120
+        case .codex, .opencode: 0
+        }
+    }
 
     var tint: Color {
         switch self {
@@ -118,6 +115,12 @@ struct MeterError: LocalizedError {
     var errorDescription: String? { message }
 }
 
+/// HTTP 429: wait at least `retryAfter` seconds before asking again.
+struct RateLimited: LocalizedError {
+    let retryAfter: TimeInterval
+    var errorDescription: String? { "rate limited" }
+}
+
 @MainActor
 final class Store: ObservableObject {
     @Published var results: [ProviderKind: Result<ProviderStatus, Error>] = [:]
@@ -126,11 +129,23 @@ final class Store: ObservableObject {
     /// Providers that get a card, re-checked on every refresh.
     @Published var kinds: [ProviderKind] = ProviderKind.installed
 
+    /// Highest usage across every shown limit, or nil before any data arrives.
+    var highestUsed: Double? {
+        kinds.compactMap { kind -> Double? in
+            guard case .success(let s) = results[kind] else { return nil }
+            return s.meters.map(\.used).max()
+        }.max()
+    }
+
+    /// Last successful result per provider, shown (marked stale) when a later fetch fails.
+    private var lastGood: [ProviderKind: (status: ProviderStatus, at: Date)] = [:]
+    /// A provider is not fetched again before this time (min interval or rate limit back-off).
+    private var nextFetch: [ProviderKind: Date] = [:]
     private var timer: Timer?
 
     func start() {
         refresh()
-        timer = Timer.scheduledTimer(withTimeInterval: 120, repeats: true) { [weak self] _ in
+        timer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.refresh() }
         }
     }
@@ -139,18 +154,39 @@ final class Store: ObservableObject {
         guard !loading else { return }
         loading = true
         kinds = ProviderKind.installed
-        let kinds = kinds
+        let now = Date()
+        let due = kinds.filter { (nextFetch[$0] ?? .distantPast) <= now }
         Task {
             await withTaskGroup(of: (ProviderKind, Result<ProviderStatus, Error>).self) { group in
-                for kind in kinds {
+                for kind in due {
                     group.addTask { (kind, await kind.fetch()) }
                 }
                 for await (kind, result) in group {
-                    self.results[kind] = result
+                    self.record(kind, result)
                 }
             }
             self.updated = Date()
             self.loading = false
+        }
+    }
+
+    private func record(_ kind: ProviderKind, _ result: Result<ProviderStatus, Error>) {
+        let now = Date()
+        switch result {
+        case .success(let status):
+            lastGood[kind] = (status, now)
+            nextFetch[kind] = now + kind.minInterval
+            results[kind] = result
+        case .failure(let error):
+            let wait = (error as? RateLimited).map { max($0.retryAfter, 600) } ?? kind.minInterval
+            nextFetch[kind] = now + wait
+            guard let good = lastGood[kind] else {
+                results[kind] = result
+                return
+            }
+            let age = RelativeDateTimeFormatter().localizedString(for: good.at, relativeTo: now)
+            let note = "\(error.localizedDescription), showing data from \(age)"
+            results[kind] = .success(ProviderStatus(meters: good.status.meters, stats: good.status.stats, note: note))
         }
     }
 }

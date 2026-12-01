@@ -9,17 +9,23 @@ A small frosted-glass macOS window that shows, at a glance, how much of your AI 
 | Antigravity | quota per model pool, plan | the running Antigravity app's local language server |
 | OpenCode | spend and tokens for today, 7 and 30 days | `~/.local/share/opencode/opencode.db` |
 
-A card only appears for a tool that is installed. Each card uses that tool's own app icon when the app is installed.
+A card only appears for a tool that is installed.
 
 ## Install
 
-Needs macOS 14 or later and the Swift toolchain (`xcode-select --install`). Xcode is not required.
+Needs macOS 14 or later.
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/feryadialoi/aimeter/main/install.sh | sh
 ```
 
-The script builds AI Meter from source, installs it to `~/Applications/AI Meter.app` and starts it. Run it again to update.
+This downloads the latest prebuilt release (Apple silicon and Intel), installs it to `~/Applications/AI Meter.app` and starts it. Run it again to update. No clone or toolchain needed.
+
+To build from source instead (needs `xcode-select --install`):
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/feryadialoi/aimeter/main/install.sh | sh -s -- --source
+```
 
 To remove it:
 
@@ -27,15 +33,18 @@ To remove it:
 curl -fsSL https://raw.githubusercontent.com/feryadialoi/aimeter/main/install.sh | sh -s -- --uninstall
 ```
 
+Every push to `main` publishes a new release through GitHub Actions.
+
 ## Use
 
-- Click the gauge icon in the menu bar to show or hide the window. Right-click it for Refresh and Quit.
+- Click the ring icon in the menu bar to show or hide the window. The ring fills to your highest usage across all tools. Right-click it for Refresh and Quit.
 - The pin button keeps the window above other windows. Drag anywhere on the window to move it.
-- Data refreshes every 2 minutes and each time the window is shown.
+- Data refreshes every minute (Claude every 5) and each time the window is shown.
 
 Notes:
 
-- Antigravity quota is only available while the Antigravity app is open.
+- Antigravity quota is read from the Antigravity app, so it shows while the app is open. After that the card keeps the last reading, marked with its age.
+- Claude is checked at most every 5 minutes, because its usage endpoint rate limits. On a rate limit the card keeps the last reading.
 - Codex shows the snapshot from your most recent Codex session, so it updates when you use Codex.
 
 ## Develop

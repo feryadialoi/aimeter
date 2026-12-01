@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import SwiftUI
 
 final class MeterWindow: NSWindow {
@@ -10,6 +11,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let store = Store()
     var window: MeterWindow!
     var statusItem: NSStatusItem!
+    private var iconUpdates: AnyCancellable?
 
     func applicationDidFinishLaunching(_ note: Notification) {
         let host = NSHostingController(rootView: MeterView().environmentObject(store))
@@ -40,7 +42,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         window.makeKeyAndOrderFront(nil)
 
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-        statusItem.button?.image = NSImage(systemSymbolName: "gauge.with.dots.needle.50percent", accessibilityDescription: "AI Meter")
+        statusItem.button?.image = MenuIcon.image(used: nil)
+        statusItem.button?.setAccessibilityLabel("AI Meter")
+        iconUpdates = store.$results.receive(on: RunLoop.main).sink { [weak self] _ in
+            guard let self else { return }
+            self.statusItem.button?.image = MenuIcon.image(used: self.store.highestUsed)
+        }
         statusItem.button?.target = self
         statusItem.button?.action = #selector(statusClicked)
         statusItem.button?.sendAction(on: [.leftMouseUp, .rightMouseUp])
