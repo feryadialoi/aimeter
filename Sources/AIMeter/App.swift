@@ -104,9 +104,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             statusItem.menu = nil
             return
         }
-        // isVisible stays true while the window sits behind other apps, so also check
-        // that some of it is on screen. Otherwise a click would hide a window the user cannot see.
-        if window.isVisible && window.occlusionState.contains(.visible) {
+        // Hide only when the window has focus. After the user clicks another app the window
+        // may still be on screen (pinned) or behind other windows; then a click brings it forward.
+        if window.isVisible && window.isKeyWindow && NSApp.isActive {
             window.orderOut(nil)
         } else {
             store.refresh()
